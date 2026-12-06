@@ -30,6 +30,7 @@ install -Dm755 "$SRC/bin/bvos-snap-build" "$HOME/.local/bin/bvos-snap-build"
 
 step "Building the title-bar plugin (hyprbars + Blue View OS button alignment)"
 install -Dm644 "$SRC/hyprbars/hyprbars-bvos.patch" "$HOME/.local/share/bvos/hyprbars-bvos.patch"
+install -Dm644 "$SRC/hyprbars/hyprbars-bvos-0.57.2.patch" "$HOME/.local/share/bvos/hyprbars-bvos-0.57.2.patch"
 "$HOME/.local/bin/bvos-hyprbars-build" --force
 
 step "Building the window-snapping plugin"

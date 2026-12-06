@@ -42,6 +42,12 @@ base=$(git -C "$REPO" show upstream/main:hyprpm.toml |
   sed -n "s/.*\[\"$hl_commit\", *\"\([0-9a-f]*\)\"\].*/\1/p" | head -1)
 base=${base:-upstream/main}
 
+# The exact upstream pin for 0.57.2 changed the rendering context and button code.
+if [[ $base == "2e03a09a92ba8b0adcd2840a69d84ffc2174b886" ]]; then
+  PATCH="$BVOS_DIR/hyprbars-bvos-0.57.2.patch"
+fi
+[[ -r $PATCH ]] || fail "patch not found at $PATCH; keeping previous build"
+
 git -C "$REPO" checkout -q -f -B bvos "$base"
 git -C "$REPO" -c user.name="Blue View OS" -c user.email=noreply@blueview.ai am -q --3way "$PATCH" ||
   { git -C "$REPO" am --abort 2>/dev/null; fail "patch no longer applies to hyprland-plugins $base; keeping previous build"; }
