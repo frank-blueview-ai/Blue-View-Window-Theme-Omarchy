@@ -20,6 +20,7 @@ rm -f "$HOME/.config/hypr/bvos-windows.lua" \
   "$HOME/.local/bin/bvos-window-minimize" \
   "$HOME/.local/bin/bvos-hyprbars-build" \
   "$HOME/.local/bin/bvos-snap-build" \
+  "$HOME/.config/omarchy/hooks/post-update.d/bvos-taskbar" \
   "$HOME/.config/omarchy/hooks/post-update.d/bvos-hyprbars" \
   "$HOME/.config/omarchy/hooks/post-update.d/bvos-snap"
 rm -rf "$HOME/.local/lib/bvos" "$HOME/.local/share/bvos" "$HOME/.config/omarchy/plugins/bvos.screensaver" "$HOME/.config/omarchy/plugins/bvos.window-opacity" "$HOME/.config/omarchy/plugins/bvos.bar"

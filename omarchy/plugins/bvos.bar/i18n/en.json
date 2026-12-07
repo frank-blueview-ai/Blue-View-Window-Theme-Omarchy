@@ -1,4 +1,7 @@
 {
   "locked": "Taskbar locked \u2014 click to allow moving and removing items",
-  "unlocked": "Taskbar unlocked \u2014 click to protect items"
+  "unlocked": "Taskbar unlocked \u2014 click to protect items",
+  "increase-size": "Increase taskbar size",
+  "decrease-size": "Decrease taskbar size",
+  "reset-size": "Reset taskbar size"
 }

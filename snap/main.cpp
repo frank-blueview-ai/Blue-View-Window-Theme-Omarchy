@@ -21,7 +21,7 @@
 #define WLR_USE_UNSTABLE
 
 #include <hyprland/src/Compositor.hpp>
-#include <hyprland/src/desktop/view/Window.hpp>
+#include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/desktop/state/FocusState.hpp>
 #include <hyprland/src/desktop/state/ViewHitTester.hpp>
 #include <hyprland/src/desktop/state/ViewStateTracker.hpp>
@@ -36,7 +36,6 @@
 #include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
-#include <hyprland/src/managers/KeybindManager.hpp>
 #include <hyprland/src/config/ConfigValue.hpp>
 #include <hyprland/src/config/values/types/BoolValue.hpp>
 #include <hyprland/src/config/values/types/ColorValue.hpp>
@@ -163,8 +162,8 @@ static eZone zoneAt(const Vector2D& pos, PHLMONITOR monitor) {
 // The tiled work area of the monitor's active workspace: minus the bar and outer gaps.
 static CBox workAreaFor(PHLMONITOR monitor) {
     const auto WS = monitor->m_activeSpecialWorkspace ? monitor->m_activeSpecialWorkspace : monitor->m_activeWorkspace;
-    if (WS && WS->m_space)
-        return WS->m_space->workArea(false);
+    if (WS && WS->space())
+        return WS->space()->workArea(false);
     return monitor->logicalBoxMinusReserved();
 }
 
@@ -223,8 +222,7 @@ static void setPreview(eZone zone, PHLMONITOR monitor, const CBox& tileBox = {})
     damagePreview();
 }
 
-static void renderPreview() {
-    const auto MONITOR = g_pHyprRenderer->m_renderData.pMonitor.lock();
+static void renderPreview(const PHLMONITOR& MONITOR, Render::CRenderContext& ctx) {
     if (g_state.zone == ZONE_NONE || !MONITOR || MONITOR != g_state.monitor.lock())
         return;
 
@@ -249,7 +247,7 @@ static void renderPreview() {
     glass.round = std::max<int64_t>(*PROUNDING, 8) * SCALE;
     glass.blur  = true;
     glass.blurA = EASED;
-    g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(glass));
+    ctx.m_pass.add(makeUnique<CRectPassElement>(glass));
 
     // A hairline edge so the outline reads on any background.
     const double LINE = std::max(1.0, std::round(SCALE));
@@ -259,7 +257,7 @@ static void renderPreview() {
         CRectPassElement::SRectData line;
         line.box   = b;
         line.color = EDGE;
-        g_pHyprRenderer->m_renderPass.add(makeUnique<CRectPassElement>(line));
+        ctx.m_pass.add(makeUnique<CRectPassElement>(line));
     }
 
     if (FADE < 1.0)
@@ -357,7 +355,7 @@ static PHLWORKSPACE activeWorkspace() {
 static std::vector<PHLWINDOW> windowsOn(PHLWORKSPACE workspace) {
     std::vector<PHLWINDOW> out;
     for (const auto& w : Desktop::windowState()->windows()) {
-        if (validMapped(w) && w->m_workspace == workspace && !w->isHidden() && !w->m_pinned && w->layoutTarget())
+        if (validMapped(w) && w->m_workspace == workspace && !w->isHidden() && !(w->m_state & Desktop::View::WINDOW_STATE_PINNED) && w->layoutTarget())
             out.push_back(w);
     }
     return out;
@@ -374,7 +372,7 @@ static void tileAll() {
     auto       previous = std::ranges::find_if(g_state.tiled, [&](const STiledWorkspace& t) { return t.workspace.lock() == WORKSPACE; });
 
     const auto WINDOWS  = windowsOn(WORKSPACE);
-    const bool ANYLOOSE = std::ranges::any_of(WINDOWS, [](const PHLWINDOW& w) { return w->m_isFloating || Fullscreen::controller()->isFullscreen(w); });
+    const bool ANYLOOSE = std::ranges::any_of(WINDOWS, [](const PHLWINDOW& w) { return w->isFloating() || Fullscreen::controller()->isFullscreen(w); });
 
     if (!ANYLOOSE) {
         if (previous == g_state.tiled.end())
@@ -472,7 +470,7 @@ static void onTileDragMove(const Vector2D& pos) {
     }
 
     const auto OTHER = Desktop::viewState()->hitTest().windowAt(pos, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS, WINDOW);
-    if (validMapped(OTHER) && !OTHER->m_isFloating && OTHER->m_workspace == WINDOW->m_workspace && !Fullscreen::controller()->isFullscreen(OTHER)) {
+    if (validMapped(OTHER) && !OTHER->isFloating() && OTHER->m_workspace == WINDOW->m_workspace && !Fullscreen::controller()->isFullscreen(OTHER)) {
         g_state.swapWith = OTHER;
         setPreview(ZONE_TILE, MONITOR, OTHER->getFullWindowBoundingBox());
     } else {
@@ -491,7 +489,7 @@ static void onTileDragDrop() {
     if (!validMapped(WINDOW))
         return;
 
-    if (ZONE == ZONE_TILE && validMapped(OTHER) && !OTHER->m_isFloating && !WINDOW->m_isFloating && OTHER->m_workspace == WINDOW->m_workspace) {
+    if (ZONE == ZONE_TILE && validMapped(OTHER) && !OTHER->isFloating() && !WINDOW->isFloating() && OTHER->m_workspace == WINDOW->m_workspace) {
         g_layoutManager->switchTargets(WINDOW->layoutTarget(), OTHER->layoutTarget(), false);
     } else if (ZONE != ZONE_NONE && ZONE != ZONE_TILE) {
         applySnap(WINDOW, ZONE, MONITOR);
@@ -626,7 +624,7 @@ static int luaDragTest(lua_State* L) {
     release.state = WL_POINTER_BUTTON_STATE_RELEASED;
     onMouseButton(release);
     if (!VIA_TILE_DRAG)
-        CKeybindManager::changeMouseBindMode(MBIND_INVALID);
+        g_layoutManager->endDragTarget();
     lua_pushboolean(L, VIA_TILE_DRAG);
     lua_pushinteger(L, ZONE);
     return 2;
@@ -674,9 +672,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 
     static auto MOVE   = Event::bus()->m_events.input.mouse.move.listen([](Vector2D pos, Event::SCallbackInfo&) { onMouseMove(pos); });
     static auto BUTTON = Event::bus()->m_events.input.mouse.button.listen([](IPointer::SButtonEvent e, Event::SCallbackInfo&) { onMouseButton(e); });
-    static auto RENDER = Event::bus()->m_events.render.stage.listen([](eRenderStage stage) {
-        if (stage == RENDER_POST_WINDOWS)
-            renderPreview();
+    static auto RENDER = Event::bus()->m_events.render.stage.listen([](const Event::SRenderStageEvent& event) {
+        if (event.stage == RENDER_POST_WINDOWS && event.context)
+            renderPreview(event.monitor, event.context->get());
     });
 
     HyprlandAPI::addLuaFunction(PHANDLE, "bvos_snap", "version", luaVersion);

@@ -30,11 +30,13 @@ install -Dm755 "$SRC/bin/bvos-snap-build" "$HOME/.local/bin/bvos-snap-build"
 
 step "Building the title-bar plugin (hyprbars + Blue View OS button alignment)"
 install -Dm644 "$SRC/hyprbars/hyprbars-bvos.patch" "$HOME/.local/share/bvos/hyprbars-bvos.patch"
+install -Dm644 "$SRC/hyprbars/hyprbars-bvos-0.57.2.patch" "$HOME/.local/share/bvos/hyprbars-bvos-0.57.2.patch"
 "$HOME/.local/bin/bvos-hyprbars-build" --force
 
 step "Building the window-snapping plugin"
 install -Dm644 "$SRC/snap/main.cpp" "$HOME/.local/share/bvos/snap/main.cpp"
 install -Dm644 "$SRC/snap/Makefile" "$HOME/.local/share/bvos/snap/Makefile"
+install -Dm644 "$SRC/snap/hyprland-0.56.patch" "$HOME/.local/share/bvos/snap/hyprland-0.56.patch"
 "$HOME/.local/bin/bvos-snap-build" --force
 
 step "Configuring Hyprland window chrome"
@@ -121,6 +123,8 @@ fi
 step "Installing the lockable taskbar"
 mkdir -p "$HOME/.config/omarchy/plugins/bvos.bar"
 cp -r "$SRC/omarchy/plugins/bvos.bar/." "$HOME/.config/omarchy/plugins/bvos.bar/"
+install -Dm755 "$SRC/hooks/post-update.d/bvos-taskbar" "$HOME/.config/omarchy/hooks/post-update.d/bvos-taskbar"
+"$HOME/.config/omarchy/hooks/post-update.d/bvos-taskbar"
 
 # Prefer an installed user clone when restoring missing workspace numbers.
 workspace_id="omarchy.workspaces"
@@ -161,14 +165,11 @@ cp -r "$SRC/omarchy/themes/blue-view-os/." "$HOME/.config/omarchy/themes/blue-vi
 (( APPLY_THEME )) && omarchy theme set blue-view-os
 
 step "Loading everything"
-# Apply the new config, then replace any hyprbars instances from the old
-# session so a previous registration conflict cannot leave the buttons missing.
-titlebars="$HOME/.local/lib/bvos/hyprbars.so"
-hyprctl reload >/dev/null
-hyprctl plugin unload /usr/lib/omarchy-hyprland-titlebars/titlebars.so >/dev/null 2>&1 || true
-hyprctl plugin unload "$titlebars" >/dev/null 2>&1 || true
-hyprctl plugin load "$titlebars" >/dev/null
-hyprctl plugin load "$HOME/.local/lib/bvos/bvos-snap.so" >/dev/null 2>&1 || true
+# Release any previously mapped binaries before reloading the two paths
+# declared in bvos-windows.lua, including after reinstalling at the same path.
+for plugin in /usr/lib/omarchy-hyprland-titlebars/titlebars.so "$HOME/.local/lib/bvos/hyprbars.so" "$HOME/.local/lib/bvos/bvos-snap.so"; do
+  hyprctl plugin unload "$plugin" >/dev/null 2>&1 || true
+done
 hyprctl reload >/dev/null
 omarchy restart shell >/dev/null 2>&1 || true
 
@@ -176,6 +177,11 @@ errors=$(hyprctl configerrors)
 if [[ -n ${errors// /} ]]; then
   echo "Hyprland reported config errors:" >&2
   echo "$errors" >&2
+  exit 1
+fi
+
+if ! hyprctl -j plugin list | jq -e 'map(.name) | (index("hyprbars") != null and index("bvos-snap") != null)' >/dev/null; then
+  echo "Hyprland did not load both Blue View window plugins. Check hyprctl plugin list." >&2
   exit 1
 fi
 

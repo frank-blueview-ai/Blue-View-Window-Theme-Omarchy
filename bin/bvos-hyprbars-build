@@ -35,12 +35,20 @@ if [[ ! -d $REPO/.git ]]; then
   git clone -q -o upstream https://github.com/hyprwm/hyprland-plugins "$REPO"
 fi
 
-git -C "$REPO" fetch -q upstream || fail "could not fetch hyprland-plugins"
+# The 0.57.2 port was built and tested against this upstream tree.
+if [[ $hl_commit == 11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947 ]]; then
+  base=2e03a09a92ba8b0adcd2840a69d84ffc2174b886
+  PATCH="$BVOS_DIR/hyprbars-bvos-0.57.2.patch"
+  git -C "$REPO" cat-file -e "$base^{commit}" 2>/dev/null || git -C "$REPO" fetch -q upstream "$base"
+else
+  git -C "$REPO" fetch -q upstream || fail "could not fetch hyprland-plugins"
 
-# Pick the plugin commit pinned for this Hyprland commit, else upstream main.
-base=$(git -C "$REPO" show upstream/main:hyprpm.toml |
-  sed -n "s/.*\[\"$hl_commit\", *\"\([0-9a-f]*\)\"\].*/\1/p" | head -1)
-base=${base:-upstream/main}
+  # Pick the plugin commit pinned for this Hyprland commit, else upstream main.
+  base=$(git -C "$REPO" show upstream/main:hyprpm.toml |
+    sed -n "s/.*\[\"$hl_commit\", *\"\([0-9a-f]*\)\"\].*/\1/p" | head -1)
+  base=${base:-upstream/main}
+
+fi
 
 git -C "$REPO" checkout -q -f -B bvos "$base"
 git -C "$REPO" -c user.name="Blue View OS" -c user.email=noreply@blueview.ai am -q --3way "$PATCH" ||

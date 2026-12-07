@@ -1,0 +1,21 @@
+#!/bin/bash
+# Select the matching bar when an Omarchy upgrade changes its shell interfaces.
+set -euo pipefail
+
+manifest="$HOME/.config/omarchy/plugins/bvos.bar/manifest.json"
+[[ -f $manifest ]] || exit 0
+entry=Bar.qml
+if [[ ! -f ${OMARCHY_PATH:-/usr/share/omarchy}/shell/Ui/EdgeMist.qml ]]; then
+  entry=legacy/Bar.qml
+fi
+current=$(jq -er '.entryPoints.bar' "$manifest")
+case "$current" in
+  Bar.qml|legacy/Bar.qml) ;;
+  *) exit 0 ;; # A user-selected custom entry point.
+esac
+[[ $current != "$entry" ]] || exit 0
+tmp=$(mktemp "${manifest}.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+jq --arg entry "$entry" '.entryPoints.bar = $entry' "$manifest" > "$tmp"
+chmod --reference="$manifest" "$tmp"
+mv -f "$tmp" "$manifest"

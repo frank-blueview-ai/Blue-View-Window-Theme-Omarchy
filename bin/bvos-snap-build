@@ -24,7 +24,13 @@ hl_commit=$(sed -n 's/^#define GIT_COMMIT_HASH *"\(.*\)"/\1/p' /usr/include/hypr
 [[ -n $hl_commit ]] || fail "Hyprland headers not found in /usr/include/hyprland"
 [[ -f $SRC/main.cpp ]] || fail "plugin source not found in $SRC"
 
-source_hash=$(sha256sum "$SRC/main.cpp" | cut -d' ' -f1)
+legacy_patch=
+inputs=("$SRC/main.cpp" "$SRC/Makefile")
+if [[ ! -f /usr/include/hyprland/src/desktop/view/window/Window.hpp ]]; then
+  legacy_patch="$SRC/hyprland-0.56.patch"
+  inputs+=("$legacy_patch")
+fi
+source_hash=$(cat "${inputs[@]}" | sha256sum | cut -d' ' -f1)
 if [[ ${1:-} != "--force" && ${1:-} != "--load" && -f $PLUGIN && $(cat "$STAMP" 2>/dev/null) == "$hl_commit $source_hash" ]]; then
   echo "bvos-snap is already built for Hyprland $hl_commit"
   exit 0
@@ -33,6 +39,9 @@ fi
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 cp "$SRC/main.cpp" "$SRC/Makefile" "$build/"
+if [[ -n $legacy_patch ]]; then
+  (cd "$build" && git apply "$legacy_patch") || fail "could not prepare source for the older Hyprland headers"
+fi
 make -C "$build" -j"$(nproc)" all >"$build/build.log" 2>&1 ||
   { tail -20 "$build/build.log" >&2; fail "build failed for Hyprland $hl_commit; keeping previous build"; }
 
